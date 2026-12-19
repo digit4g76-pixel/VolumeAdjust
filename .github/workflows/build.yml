@@ -25,23 +25,39 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Find project folder
-        id: find
+      - name: Build debug APK
+        id: build
         run: |
+          fail() {
+            {
+              echo "## BUILD FAILED"
+              echo "$1"
+              echo '```'
+              echo "Repo files:"; ls -a | head -40
+              echo
+              tail -n 45 build.log 2>/dev/null
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Build failed::$(echo "$1" | head -c 300)"
+            exit 1
+          }
           F=$(find . -name settings.gradle.kts -not -path './.git/*' | head -1)
           if [ -z "$F" ]; then
-            echo "ERROR: settings.gradle.kts not found. Files were not uploaded correctly."
-            echo "Repo contents:"; ls -R | head -50
-            exit 1
+            for Z in *.zip; do
+              [ -f "$Z" ] && echo "Unzipping $Z" && unzip -q -o "$Z" -d unpacked
+            done
+            F=$(find . -name settings.gradle.kts -not -path './.git/*' | head -1)
           fi
-          echo "dir=$(dirname "$F")" >> "$GITHUB_OUTPUT"
-          echo "Project folder: $(dirname "$F")"
-
-      - name: Build debug APK
-        working-directory: ${{ steps.find.outputs.dir }}
-        run: gradle assembleDebug --stacktrace
+          [ -z "$F" ] && fail "settings.gradle.kts not found. Project files are not in the repo."
+          DIR=$(dirname "$F")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          cd "$DIR"
+          gradle assembleDebug --stacktrace > "$GITHUB_WORKSPACE/build.log" 2>&1 || {
+            cd "$GITHUB_WORKSPACE"
+            fail "Gradle failed. Last lines of the log are below."
+          }
 
       - uses: actions/upload-artifact@v4
         with:
           name: VolumeSlide-apk
-          path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.build.outputs.dir }}/app/build/outputs/apk/debug/*.apk
